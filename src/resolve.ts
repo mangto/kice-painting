@@ -2,6 +2,7 @@ import type { CircleObj, Doc, GraphObj, Id, Obj, PointObj, Settings } from './ty
 import { compileFn } from './math/expr';
 import { clipParam, type TPt, type Vec } from './math/geom';
 import { intersectCurves, pointOnCurve, tangentDir, type Curve } from './curves';
+import { innerFrame, type FrameBox } from './frame';
 
 export interface GraphInfo {
   id: Id;
@@ -129,16 +130,19 @@ function sampleParam(fx: (t: number) => number, fy: (t: number) => number, a: nu
   return lines;
 }
 
-function graphInfo(g: GraphObj, s: Settings): GraphInfo {
+function graphInfo(g: GraphObj, s: Settings, fr: FrameBox): GraphInfo {
   if (sampleCache.size > 300) sampleCache.clear();
   if (g.type === 'fx') {
     const c = compileFn(g.expr, 'x');
     const f = c.fn;
     if (!f) return { id: g.id, obj: g, lines: [], err: c.err, at: () => null, end: null, f: null };
-    const key = ['fx', g.expr, g.tMin, g.tMax, s.ymin, s.ymax, s.sy].join('|');
+    // 정의역을 표시 영역(축 범위) 안으로 자름
+    const a = Math.max(g.tMin, fr.xmin);
+    const b = Math.min(g.tMax, fr.xmax);
+    const key = ['fx', g.expr, a, b, fr.ymin, fr.ymax, s.sy].join('|');
     let lines = sampleCache.get(key);
     if (!lines) {
-      lines = g.tMax > g.tMin ? sampleFx(f, g.tMin, g.tMax, s.ymin, s.ymax, s.sy) : [];
+      lines = b > a ? sampleFx(f, a, b, fr.ymin, fr.ymax, s.sy) : [];
       sampleCache.set(key, lines);
     }
     const last = lines[lines.length - 1];
@@ -215,7 +219,7 @@ export function resolve(doc: Doc): Resolved {
   const hit = memo.get(doc);
   if (hit) return hit;
   const s = doc.settings;
-  const frame = { xmin: s.xmin, xmax: s.xmax, ymin: s.ymin, ymax: s.ymax };
+  const frame = innerFrame(s);
   const graphs = new Map<Id, GraphInfo>();
   const curves = new Map<string, Curve>();
   const pts = new Map<Id, Vec>();
@@ -223,12 +227,12 @@ export function resolve(doc: Doc): Resolved {
   const kinds = new Map<Id, Obj['kind']>();
   for (const o of doc.objects) kinds.set(o.id, o.kind);
 
-  curves.set('axis-x', { k: 'line', p: { x: 0, y: 0 }, d: { x: 1, y: 0 }, t0: s.xmin, t1: s.xmax });
-  curves.set('axis-y', { k: 'line', p: { x: 0, y: 0 }, d: { x: 0, y: 1 }, t0: s.ymin, t1: s.ymax });
+  curves.set('axis-x', { k: 'line', p: { x: 0, y: 0 }, d: { x: 1, y: 0 }, t0: frame.xmin, t1: frame.xmax });
+  curves.set('axis-y', { k: 'line', p: { x: 0, y: 0 }, d: { x: 0, y: 1 }, t0: frame.ymin, t1: frame.ymax });
 
   for (const o of doc.objects) {
     if (o.kind !== 'graph') continue;
-    const g = graphInfo(o, s);
+    const g = graphInfo(o, s, frame);
     graphs.set(o.id, g);
     if (!g.lines.length) continue;
     curves.set(o.id, g.f ? { k: 'fx', f: g.f, a: o.tMin, b: o.tMax, lines: g.lines } : { k: 'poly', lines: g.lines });

@@ -699,14 +699,27 @@ function GraphEdit({ o, upd, lbl }: { o: GraphObj; upd: Upd<GraphObj>; lbl: Lbl 
         onChange={lbl<GraphObj>('label')}
         title="라벨"
         placeholder="예: y=f(x), y=2^{x}"
+        directions={o.labelAuto === false}
         chips={[
           ['y=f(x)', 'y=f(x)', true],
           ['식으로', o.type === 'fx' ? exprToLatex(o.expr) : '', true],
         ]}
       />
-      <Row label="라벨 기준" hint="비워두면 곡선의 끝점에 라벨이 붙습니다">
-        <NumIn value={o.labelT} allowEmpty placeholder="끝점 (자동)" step={0.1} onCommit={(v) => upd((g) => (g.labelT = v), 'lt')} />
+      <Row label="라벨 위치" hint="자동: 영역 안에서 곡선·축·다른 라벨과 겹치지 않는 곳에 놓습니다. 라벨을 끌면 수동으로 바뀝니다.">
+        <Segmented
+          value={o.labelAuto === false ? 'manual' : 'auto'}
+          options={[
+            ['auto', '자동 (겹침 피하기)'],
+            ['manual', '수동'],
+          ]}
+          onChange={(v) => upd((g) => (g.labelAuto = v === 'auto'))}
+        />
       </Row>
+      {o.labelAuto === false && (
+        <Row label="라벨 기준" hint="비워두면 곡선의 끝점에 라벨이 붙습니다">
+          <NumIn value={o.labelT} allowEmpty placeholder="끝점" step={0.1} onCommit={(v) => upd((g) => (g.labelT = v), 'lt')} />
+        </Row>
+      )}
       <Row label="곡선 위에">
         <div className="chips">
           <button

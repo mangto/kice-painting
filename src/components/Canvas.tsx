@@ -14,10 +14,12 @@ import { BALL_GRAD } from '../stats';
 import type { Doc, Id, Obj, PointDef, PointObj } from '../types';
 import type { Vec } from '../math/geom';
 import type { Curve } from '../curves';
-import { addGraph, saveProject } from '../actions';
+import { addGraph, fitFrameToContent, saveProject } from '../actions';
 
 interface Drag {
-  kind: 'pan' | 'obj' | 'label' | 'box';
+  kind: 'pan' | 'obj' | 'label' | 'box' | 'frame';
+  /** 'frame': 움직이는 테두리 (l r t b 조합) */
+  edges?: string;
   sx: number;
   sy: number;
   pan?: { x: number; y: number };
@@ -446,6 +448,14 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
     toolClick(e, st.tool);
   };
 
+  const onFrameDown = (e: React.PointerEvent, edges: string) => {
+    if (e.button !== 0 || space.current) return;
+    e.stopPropagation();
+    svgRef.current!.setPointerCapture(e.pointerId);
+    useStore.getState().begin();
+    drag.current = { kind: 'frame', edges, sx: e.clientX, sy: e.clientY, moved: false };
+  };
+
   const draggable = (o: Obj) => o.kind !== 'point' || o.def.type === 'free' || o.def.type === 'on';
 
   const onHitDown = (e: React.PointerEvent, id: Id, ref?: LabelRef) => {
@@ -459,7 +469,24 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
     if (!st.sel.includes(id)) st.setSel(id === 'axes' ? [] : [id]);
     if (id === 'axes') st.setTab('doc');
     if (id === 'axes' && !ref) return;
-    const l = ref && ref.field ? getLabel(st.doc, ref.id, ref.field) : null;
+    // 자동 배치된 그래프 라벨을 끌면: 현재 자리를 그대로 수동 위치로 바꾼 뒤 끌기
+    if (ref && ref.field === 'label') {
+      const g = findObj(st.doc, id);
+      const ent = entriesRef.current.find((en) => en.id === id && en.dr.t === 'label' && en.dr.auto);
+      if (g && g.kind === 'graph' && g.labelAuto !== false && ent && ent.dr.t === 'label' && ent.dr.auto) {
+        const a = ent.dr.auto;
+        st.update((d) => {
+          const o = findObj(d, id);
+          if (o && o.kind === 'graph') {
+            o.labelAuto = false;
+            o.labelT = Math.round(a.t * 1e6) / 1e6;
+            o.label.dx = a.dx;
+            o.label.dy = a.dy;
+          }
+        });
+      }
+    }
+    const l = ref && ref.field ? getLabel(useStore.getState().doc, ref.id, ref.field) : null;
     if (ref && !l) ref = undefined;
     const obj = findObj(st.doc, id);
     if (!ref && obj && !draggable(obj)) return;
@@ -506,6 +533,26 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
     }
     if (d.kind === 'box') {
       setBox({ a: d.w0!, b: toWorld(e) });
+      return;
+    }
+    if (d.kind === 'frame') {
+      const w = toWorld(e);
+      const base = st.tx!.settings;
+      const step = base.grid.step > 0 ? base.grid.step : 0.5;
+      const q = (v: number) => (base.grid.snap && !e.altKey ? Math.round(v / step) * step : Math.round(v * 100) / 100);
+      const minSpan = Math.max(step, 0.2);
+      const ed = d.edges!;
+      st.live((doc) => {
+        const f = doc.settings;
+        if (ed.includes('l')) f.xmin = Math.min(q(w.x), f.xmax - minSpan);
+        if (ed.includes('r')) f.xmax = Math.max(q(w.x), f.xmin + minSpan);
+        if (ed.includes('b')) f.ymin = Math.min(q(w.y), f.ymax - minSpan);
+        if (ed.includes('t')) f.ymax = Math.max(q(w.y), f.ymin + minSpan);
+        f.xmin = Math.round(f.xmin * 1e6) / 1e6;
+        f.xmax = Math.round(f.xmax * 1e6) / 1e6;
+        f.ymin = Math.round(f.ymin * 1e6) / 1e6;
+        f.ymax = Math.round(f.ymax * 1e6) / 1e6;
+      });
       return;
     }
     const z = viewRef.current.z;
@@ -874,6 +921,54 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
               />
             )}
           </g>
+          {/* 표시 영역 크기 조절 핸들 */}
+          {isSelect && !spaceDown && (
+            <g className="ui frame-handles">
+              {(() => {
+                const fx0 = s.xmin * s.sx;
+                const fx1 = s.xmax * s.sx;
+                const fy0 = -s.ymax * s.sy;
+                const fy1 = -s.ymin * s.sy;
+                const hw = 8 / z;
+                const edge = (key: string, x1: number, y1: number, x2: number, y2: number, cur: string) => (
+                  <line key={key} x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={hw} style={{ cursor: cur }} onPointerDown={(ev) => onFrameDown(ev, key)} />
+                );
+                const hs = 6 / z;
+                const knob = (key: string, x: number, y: number, cur: string) => (
+                  <rect
+                    key={'k' + key}
+                    x={x - hs / 2}
+                    y={y - hs / 2}
+                    width={hs}
+                    height={hs}
+                    fill="#ffffff"
+                    stroke="#7b8ba3"
+                    strokeWidth={1 / z}
+                    style={{ cursor: cur }}
+                    onPointerDown={(ev) => onFrameDown(ev, key)}
+                  />
+                );
+                const mx = (fx0 + fx1) / 2;
+                const my = (fy0 + fy1) / 2;
+                return (
+                  <>
+                    {edge('l', fx0, fy0, fx0, fy1, 'ew-resize')}
+                    {edge('r', fx1, fy0, fx1, fy1, 'ew-resize')}
+                    {edge('t', fx0, fy0, fx1, fy0, 'ns-resize')}
+                    {edge('b', fx0, fy1, fx1, fy1, 'ns-resize')}
+                    {knob('l', fx0, my, 'ew-resize')}
+                    {knob('r', fx1, my, 'ew-resize')}
+                    {knob('t', mx, fy0, 'ns-resize')}
+                    {knob('b', mx, fy1, 'ns-resize')}
+                    {knob('lt', fx0, fy0, 'nwse-resize')}
+                    {knob('rb', fx1, fy1, 'nwse-resize')}
+                    {knob('rt', fx1, fy0, 'nesw-resize')}
+                    {knob('lb', fx0, fy1, 'nesw-resize')}
+                  </>
+                );
+              })()}
+            </g>
+          )}
           {/* 클릭 영역 */}
           <g className="ui hits" pointerEvents={isSelect && !spaceDown ? 'auto' : 'none'}>
             {entries.map((e, i) =>
@@ -936,6 +1031,14 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
         <button onClick={fit} title="화면 맞춤">
           맞춤
         </button>
+        <button
+          onClick={() => {
+            if (!fitFrameToContent()) useStore.getState().showToast('맞출 내용이 없습니다');
+          }}
+          title="표시 범위(점선 테두리)를 그린 내용에 맞추기"
+        >
+          범위 자동
+        </button>
       </div>
     </div>
   );
@@ -952,7 +1055,7 @@ function hintFor(tool: Tool, n: number): string {
   const steps = (arr: string[]) => arr[n] ?? '';
   switch (tool) {
     case 'select':
-      return '클릭: 선택 · 드래그: 이동/상자 선택 · 라벨 드래그: 위치 · 스페이스/휠 클릭/우클릭 드래그: 화면 이동 · 더블클릭: 라벨 편집';
+      return '클릭: 선택 · 드래그: 이동/상자 선택 · 점선 테두리 드래그: 표시 범위 조절 · 스페이스/휠 클릭 드래그: 화면 이동';
     case 'point':
       return '클릭하여 점 찍기 — 교점·곡선 위에 찍으면 따라 움직이는 점 · Alt: 스냅 끄기';
     case 'segment':

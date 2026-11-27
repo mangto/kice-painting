@@ -99,7 +99,7 @@ export function newAngle(a: Id, o: Id, b: Id, right: boolean): AngleObj {
 export function newGraph(expr: string, tMin: number, tMax: number): GraphObj {
   return {
     id: uid('f'), kind: 'graph', type: 'fx', expr, exprX: 'cos(t)', exprY: 'sin(t)', tMin, tMax,
-    stroke: { style: 'solid', width: 1 }, label: L('', 1, 8), labelT: null, startDot: 'none', endDot: 'none',
+    stroke: { style: 'solid', width: 1 }, label: L('', 1, 8), labelT: null, labelAuto: true, startDot: 'none', endDot: 'none',
   };
 }
 

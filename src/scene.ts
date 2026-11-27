@@ -1,4 +1,5 @@
-import type { Doc, DotType, FillType, Label, LineStyle, Obj, PointObj } from './types';
+import type { Doc, DotType, FillType, GraphObj, Label, LineStyle, Obj, PointObj } from './types';
+import { toPoly } from './curves';
 import type { Resolved } from './resolve';
 import { compileFn } from './math/expr';
 import { clipParam, norm, normDeg, type Vec } from './math/geom';
@@ -6,6 +7,7 @@ import { layoutMath, type MBox } from './mathText';
 import { buildScope, expandLabel, hasDyn } from './dyn';
 import { detectAxisMode, floodFillPath, type Wall } from './fill';
 import { buildStats, type StatsCtx } from './stats';
+import { innerFrame } from './frame';
 
 export interface LabelRef {
   /** 객체 id 또는 'axes' */
@@ -33,6 +35,8 @@ export type Dr =
       y0: number;
       color: string;
       family: string;
+      /** 자동 배치된 그래프 라벨: 수동 전환 시 쓸 매개변수와 오프셋 */
+      auto?: { t: number; dx: number; dy: number };
     };
 
 export interface Entry {
@@ -82,7 +86,8 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
   const Y = (y: number) => -y * s.sy;
   const P = (v: Vec): Vec => ({ x: X(v.x), y: Y(v.y) });
   const out: Entry[] = [];
-  const frame = { xmin: s.xmin, xmax: s.xmax, ymin: s.ymin, ymax: s.ymax };
+  // 축·곡선은 축 이름이 들어갈 여백을 뺀 안쪽 범위에 그린다
+  const frame = innerFrame(s);
   const fillOf = (f: FillType) => (f === 'gray' ? st.fillColor : f === 'hatch' ? `url(#${HATCH_ID})` : null);
   const needScope = doc.objects.some((o) => hasLabelDyn(o));
   const scope = needScope ? buildScope(doc, res) : {};
@@ -127,9 +132,9 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
   if (s.axes.show) {
     const ax = s.axes;
     const xa = X(s.xmin);
-    const xb = X(s.xmax);
+    const xb = X(frame.xmax);
     const ya = Y(s.ymin);
-    const yb = Y(s.ymax);
+    const yb = Y(frame.ymax);
     const AL = 5.6;
     const AW = 1.85;
     const w = st.axisWidth;
@@ -151,6 +156,7 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
   const sctx: StatsCtx = { out, st, P, label: (id, field, ax, ay, lb, align) => label(id, field, ax, ay, lb, align ?? '') };
 
   const seedRegions: Extract<Obj, { kind: 'region' }>[] = [];
+  const autoQueue: GraphObj[] = [];
   for (const o of doc.objects) {
     if (o.hidden) continue;
     if (o.kind === 'region' && o.mode === 'seed') seedRegions.push(o);
@@ -317,6 +323,10 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
         const last = lastLine[lastLine.length - 1];
         if (o.startDot !== 'none' && Math.abs(first.t - o.tMin) < 1e-9) dot(o.id, P(first), o.startDot, 9);
         if (o.endDot !== 'none' && Math.abs(last.t - o.tMax) < 1e-9) dot(o.id, P(last), o.endDot, 9);
+        if (o.labelAuto !== false && o.label.text.trim()) {
+          autoQueue.push(o);
+          return;
+        }
         const anchor = o.labelT != null ? g.at(o.labelT) : g.end;
         if (anchor) {
           const pa = P(anchor);
@@ -353,7 +363,165 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
     label(o.id, 'label', p.x, p.y, o.label, '', local);
   }
 
+  if (autoQueue.length) placeAutoLabels();
+
+  /**
+   * 그래프 라벨 자동 배치: 곡선 끝 부근의 여러 후보 위치 중
+   * 표시 영역 안에 있고, 곡선·축·다른 라벨과 겹치지 않으며, 곡선 끝에 가까운 곳을 고른다.
+   */
+  function placeAutoLabels() {
+    // 장애물: 그려진 모든 선(곡선·축·점선·호 등)을 3px 간격 점으로
+    const obst: Vec[] = [];
+    /** 라벨이 어느 곡선을 가리키는지 헷갈리지 않게 비교할 다른 곡선들의 점 (id 별) */
+    const curvePts = new Map<string, Vec[]>();
+    for (const e of out) {
+      if (e.dr.t !== 'path' || !e.dr.stroke) continue;
+      const pts = samplePath(e.dr.d, 3);
+      obst.push(...pts);
+      const o = doc.objects.find((x) => x.id === e.id);
+      if (o && (o.kind === 'graph' || o.kind === 'segment' || o.kind === 'circle')) {
+        const arr = curvePts.get(e.id) ?? [];
+        arr.push(...pts);
+        curvePts.set(e.id, arr);
+      }
+    }
+    for (const e of out) if (e.dr.t === 'dot') obst.push({ x: e.dr.x, y: e.dr.y });
+    const distToBox = (pts: Vec[], x0: number, y0: number, x1: number, y1: number) => {
+      let m = Infinity;
+      for (const q of pts) {
+        const dx = Math.max(x0 - q.x, 0, q.x - x1);
+        const dy = Math.max(y0 - q.y, 0, q.y - y1);
+        const d = dx * dx + dy * dy;
+        if (d < m) m = d;
+      }
+      return Math.sqrt(m);
+    };
+    // 이미 놓인 라벨 상자
+    const boxes = out
+      .filter((e) => e.dr.t === 'label')
+      .map((e) => {
+        const d = e.dr as Extract<Dr, { t: 'label' }>;
+        return { x0: d.x0, y0: d.y0 - d.box.asc, x1: d.x0 + d.box.w, y1: d.y0 + d.box.desc };
+      });
+    const fx0 = X(s.xmin);
+    const fx1 = X(s.xmax);
+    const fy0 = Y(s.ymax);
+    const fy1 = Y(s.ymin);
+    const DIRS: [number, number, number][] = [
+      [1, -1, 0], [1, 1, 0.3], [1, 0, 0.6], [-1, -1, 0.8], [-1, 1, 1], [0, -1, 1.2], [-1, 0, 1.4], [0, 1, 1.6],
+    ];
+    for (const o of autoQueue) {
+      const g = res.graphs.get(o.id);
+      if (!g) continue;
+      const text = hasDyn(o.label.text) ? expandLabel(o.label.text, scope) : o.label.text;
+      const box = layoutMath(text, st.fontSize, st.fontFamily, st.uprightCaps);
+      const w = box.w;
+      const h = box.asc + box.desc;
+      // 후보 기준점: 곡선 전체 (마지막 조각의 끝에 가까울수록 우선)
+      const cands: { p: Vec; t: number; rank: number }[] = [];
+      g.lines.forEach((ln, li) => {
+        const isLast = li === g.lines.length - 1;
+        const step = Math.max(1, Math.floor(ln.length / 18));
+        for (let k = ln.length - 1; k >= 0; k -= step) {
+          const fromEnd = (ln.length - 1 - k) / Math.max(1, ln.length - 1);
+          const fromStart = k / Math.max(1, ln.length - 1);
+          const rank = isLast ? fromEnd * 14 : 6 + Math.min(fromStart, fromEnd) * 14 + (g.lines.length - 1 - li);
+          cands.push({ p: P(ln[k]), t: ln[k].t, rank });
+        }
+      });
+      let best: { cx: number; cy: number; t: number; ax: number; ay: number } | null = null;
+      let bestScore = Infinity;
+      for (const c of cands)
+        for (const [ux, uy, bias] of DIRS)
+          for (const far of [0, 7, 14]) {
+          const cx = c.p.x + ux * (w / 2 + 4 + far);
+          const cy = c.p.y + uy * (h / 2 + 3 + far * 0.6);
+          const x0 = cx - w / 2;
+          const x1 = cx + w / 2;
+          const y0 = cy - h / 2;
+          const y1 = cy + h / 2;
+          const area = w * h;
+          const ix = Math.max(0, Math.min(x1, fx1) - Math.max(x0, fx0));
+          const iy = Math.max(0, Math.min(y1, fy1) - Math.max(y0, fy0));
+          const outside = area - ix * iy;
+          let hits = 0;
+          for (const q of obst) if (q.x > x0 - 1.5 && q.x < x1 + 1.5 && q.y > y0 - 1.5 && q.y < y1 + 1.5) hits++;
+          let lap = 0;
+          for (const b of boxes) {
+            // 다른 라벨과는 2px 이상 띄우기
+            const ox = Math.max(0, Math.min(x1 + 2, b.x1) - Math.max(x0 - 2, b.x0));
+            const oy = Math.max(0, Math.min(y1 + 2, b.y1) - Math.max(y0 - 2, b.y0));
+            lap += ox * oy;
+          }
+          let score = outside * 4 + hits * 40 + lap * 12 + c.rank + bias * 2 + far * 0.5;
+          if (score < bestScore) {
+            // 다른 곡선이 자기 곡선보다 더 가까우면 헷갈리므로 감점
+            const own = distToBox(curvePts.get(o.id) ?? [], x0, y0, x1, y1);
+            let other = Infinity;
+            for (const [cid, pts] of curvePts) if (cid !== o.id) other = Math.min(other, distToBox(pts, x0, y0, x1, y1));
+            if (other < own + 6) score += (own + 6 - other) * 8;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            best = { cx, cy, t: c.t, ax: c.p.x, ay: c.p.y };
+          }
+        }
+      if (!best) continue;
+      const x0 = best.cx - w / 2;
+      const y0 = best.cy + (box.asc - box.desc) / 2;
+      boxes.push({ x0, y0: best.cy - h / 2, x1: x0 + w, y1: best.cy + h / 2 });
+      out.push({
+        id: o.id,
+        layer: 10,
+        dr: {
+          t: 'label',
+          ref: { id: o.id, field: 'label' },
+          box,
+          x0,
+          y0,
+          color: st.color,
+          family: st.fontFamily,
+          // 수동 배치 형식(align 'r')으로 바꿨을 때 같은 자리가 되도록
+          auto: { t: best.t, dx: Math.round((best.cx - (best.ax + 3 + w / 2)) * 4) / 4, dy: Math.round((best.cy - best.ay) * 4) / 4 },
+        },
+      });
+    }
+  }
+
   return out.sort((a, b) => a.layer - b.layer);
+}
+
+let samplerSvg: SVGSVGElement | null = null;
+let samplerPath: SVGPathElement | null = null;
+const sampleCache = new Map<string, Vec[]>();
+
+/** SVG 경로를 일정 간격의 점들로 (라벨 겹침 판정용) */
+function samplePath(d: string, step: number): Vec[] {
+  const hit = sampleCache.get(d);
+  if (hit) return hit;
+  const NS = 'http://www.w3.org/2000/svg';
+  if (!samplerSvg) {
+    samplerSvg = document.createElementNS(NS, 'svg') as SVGSVGElement;
+    samplerSvg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden;left:-9999px');
+    samplerPath = document.createElementNS(NS, 'path') as SVGPathElement;
+    samplerSvg.appendChild(samplerPath);
+    document.body.appendChild(samplerSvg);
+  }
+  const pts: Vec[] = [];
+  try {
+    samplerPath!.setAttribute('d', d);
+    const L = samplerPath!.getTotalLength();
+    const n = Math.min(4000, Math.max(1, Math.ceil(L / step)));
+    for (let i = 0; i <= n; i++) {
+      const q = samplerPath!.getPointAtLength((L * i) / n);
+      pts.push({ x: q.x, y: q.y });
+    }
+  } catch {
+    /* 잘못된 경로 무시 */
+  }
+  if (sampleCache.size > 3000) sampleCache.clear();
+  sampleCache.set(d, pts);
+  return pts;
 }
 
 function wallsOf(entries: Entry[]): { walls: Wall[]; axisWalls: Wall[] } {

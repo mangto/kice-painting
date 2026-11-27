@@ -3,7 +3,7 @@ import { useStore } from '../store';
 import { defaultStyle, FONT_PRESETS } from '../defaults';
 import type { Label, Settings, Style } from '../types';
 import { Check, LabelEdit, NumIn, Row, Section } from './fields';
-import { fitWidthMm } from '../actions';
+import { fitFrameToContent, fitWidthMm } from '../actions';
 
 export function DocPanel() {
   const s = useStore((st) => st.doc.settings);
@@ -54,10 +54,16 @@ export function DocPanel() {
           </div>
         </Row>
         <Row label="">
-          <button className="small-btn" onClick={requestFit}>
-            화면에 맞추기
-          </button>
+          <div className="chips">
+            <button type="button" onClick={() => (fitFrameToContent() ? toast('범위를 내용에 맞췄습니다') : toast('맞출 내용이 없습니다'))}>
+              범위를 내용에 맞추기
+            </button>
+            <button type="button" onClick={requestFit}>
+              화면에 맞추기
+            </button>
+          </div>
         </Row>
+        <p className="note">캔버스의 점선 테두리(또는 모서리 네모)를 끌어서 범위를 바로 바꿀 수 있습니다. 축 이름과 함수 라벨은 이 테두리 안에 들어가도록 자동으로 배치됩니다.</p>
       </Section>
 
       <Section title="좌표축">

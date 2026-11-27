@@ -4,6 +4,7 @@ import type { GraphObj } from './types';
 import { download, exportSizeMm } from './export';
 import { compileFn } from './math/expr';
 import { rootsOf } from './curves';
+import { resolve } from './resolve';
 
 export function addGraph() {
   const st = useStore.getState();
@@ -142,5 +143,76 @@ export function fitWidthMm(target: number): boolean {
     // 다음 반복은 다시 그려진 뒤 측정해야 하므로 한 번만 수행
     break;
   }
+  return true;
+}
+
+/** 표시 범위를 그려진 내용에 맞춘다 (격자 간격 단위로 반올림, 축이 있으면 원점 포함) */
+export function fitFrameToContent(): boolean {
+  const st = useStore.getState();
+  const doc = st.doc;
+  const res = resolve(doc);
+  const s = doc.settings;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  const add = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  };
+  for (const o of doc.objects) {
+    if (o.hidden) continue;
+    if (o.kind === 'point') {
+      const v = res.pts.get(o.id);
+      if (v) add(v.x, v.y);
+    } else if (o.kind === 'circle') {
+      const c = res.circles.get(o.id);
+      if (c) {
+        add(c.c.x - c.r, c.c.y - c.r);
+        add(c.c.x + c.r, c.c.y + c.r);
+      }
+    } else if (o.kind === 'text') add(o.x, o.y);
+    else if (o.kind === 'region' && o.mode === 'seed') add(o.seedX, o.seedY);
+    else if (o.kind === 'graph') {
+      if (o.type === 'fx') {
+        const f = compileFn(o.expr, 'x').fn;
+        if (!f) continue;
+        for (let i = 0; i <= 200; i++) {
+          const x = o.tMin + ((o.tMax - o.tMin) * i) / 200;
+          const y = f(x);
+          if (Number.isFinite(y) && Math.abs(y) <= 10) add(x, y);
+        }
+      } else {
+        for (const ln of res.graphs.get(o.id)?.lines ?? []) for (const q of ln) add(q.x, q.y);
+      }
+    } else if ('x' in o && 'y' in o && typeof o.x === 'number' && typeof o.y === 'number') add(o.x, o.y);
+  }
+  if (!Number.isFinite(x0)) return false;
+  if (s.axes.show) add(0, 0);
+  const step = s.grid.step > 0 ? s.grid.step : 0.5;
+  const pad = step;
+  const r = (v: number, up: boolean) => (up ? Math.ceil(v / step - 1e-9) : Math.floor(v / step + 1e-9)) * step;
+  let nx0 = r(x0 - pad, false);
+  let nx1 = r(x1 + pad, true);
+  let ny0 = r(y0 - pad, false);
+  let ny1 = r(y1 + pad, true);
+  if (nx1 - nx0 < step * 2) nx1 = nx0 + step * 2;
+  if (ny1 - ny0 < step * 2) ny1 = ny0 + step * 2;
+  // 축 이름 여백만큼 오른쪽·위를 더 늘림
+  if (s.axes.show) {
+    nx1 = r(nx1 + 14 / s.sx, true);
+    ny1 = r(ny1 + 6 / s.sy, true);
+  }
+  const fix = (v: number) => Math.round(v * 1e6) / 1e6;
+  st.update((d) => {
+    d.settings.xmin = fix(nx0);
+    d.settings.xmax = fix(nx1);
+    d.settings.ymin = fix(ny0);
+    d.settings.ymax = fix(ny1);
+  });
+  st.requestFit();
   return true;
 }

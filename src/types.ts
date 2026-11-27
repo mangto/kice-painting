@@ -121,6 +121,8 @@ export interface GraphObj extends Base {
   label: Label;
   /** 라벨 기준점의 매개변수. null이면 곡선의 끝점 */
   labelT: number | null;
+  /** 라벨 자동 배치 (영역 안, 곡선·다른 라벨 피하기). false면 labelT·dx·dy 사용 */
+  labelAuto?: boolean;
   /** 정의역 양 끝의 점 (열린 점/닫힌 점) */
   startDot: DotType;
   endDot: DotType;

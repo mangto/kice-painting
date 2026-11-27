@@ -62,6 +62,8 @@ function migrate(raw: unknown): Doc | null {
     } else if (o.kind === 'graph') {
       o.startDot ??= 'none';
       o.endDot ??= 'none';
+      // 예전 파일: 라벨을 직접 옮긴 적이 있으면 수동, 아니면 자동 배치
+      if (o.labelAuto === undefined) o.labelAuto = o.labelT == null && o.label.dx === 1 && o.label.dy === 8;
     } else if (o.kind === 'region') {
       o.mode ??= 'between';
       o.seedX ??= 0;

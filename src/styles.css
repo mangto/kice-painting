@@ -709,3 +709,15 @@ textarea.mono {
   background: radial-gradient(circle at 38% 32%, #8c8c8c, #3c3c3c 45%, #111);
   color: #fff;
 }
+
+/* 드래그할 때 화면 글자가 선택되지 않도록 (입력 칸은 예외) */
+.app {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.app input,
+.app textarea,
+.app code {
+  user-select: text;
+  -webkit-user-select: text;
+}
