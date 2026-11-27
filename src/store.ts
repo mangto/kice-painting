@@ -26,7 +26,14 @@ export type Tool =
   | 'circum'
   | 'incircle'
   | 'reflect'
-  | 'regular';
+  | 'regular'
+  | 'bag'
+  | 'box'
+  | 'cards'
+  | 'dice'
+  | 'roundtable'
+  | 'roads'
+  | 'datatable';
 
 export type Tab = 'props' | 'doc' | 'help';
 

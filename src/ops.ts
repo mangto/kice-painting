@@ -2,6 +2,10 @@ import type { Doc, Id, Label, Obj, PointDef, PointObj } from './types';
 import { resolve } from './resolve';
 import { uid } from './defaults';
 
+/** 확률·통계 그림처럼 위치(x, y) 하나로 놓이는 객체 */
+export const isPlaced = (o: Obj): o is Extract<Obj, { kind: 'bag' | 'cards' | 'dice' | 'roundtable' | 'roads' | 'datatable' }> =>
+  o.kind === 'bag' || o.kind === 'cards' || o.kind === 'dice' || o.kind === 'roundtable' || o.kind === 'roads' || o.kind === 'datatable';
+
 export const findObj = (doc: Doc, id: Id) => doc.objects.find((o) => o.id === id);
 
 /** 점 정의가 참조하는 id 들 */
@@ -145,7 +149,7 @@ export function moveObjects(doc: Doc, ids: Id[], dx: number, dy: number) {
     const o = findObj(doc, id);
     if (!o) continue;
     if (o.kind === 'point') pts.add(o.id);
-    else if (o.kind === 'text') {
+    else if (o.kind === 'text' || isPlaced(o)) {
       o.x += dx;
       o.y += dy;
     } else if (o.kind === 'region') {
@@ -204,7 +208,7 @@ export function pasteObjects(doc: Doc, objs: Obj[], selIds: Id[], off: number): 
     if (c.kind === 'point' && c.def.type === 'free') {
       c.x += off;
       c.y -= off;
-    } else if (c.kind === 'text') {
+    } else if (c.kind === 'text' || isPlaced(c)) {
       c.x += off;
       c.y -= off;
     } else if (c.kind === 'region' && c.mode === 'seed') {

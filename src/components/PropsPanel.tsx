@@ -10,6 +10,8 @@ import type {
   AngleObj, CircleObj, Doc, DotType, FillType, GraphObj, Id, Label, Obj, PointDef, PointObj, PolygonObj, RegionObj,
   SegmentObj, TextObj,
 } from '../types';
+import { StatsEdit } from './StatsEdit';
+import { isStatsKind } from '../stats';
 import { Check, fmt, LabelEdit, NumIn, Row, Section, Segmented, Select, StrokeEdit, TextIn } from './fields';
 
 type Upd<T> = (fn: (o: T) => void, key?: string) => void;
@@ -17,6 +19,7 @@ type Lbl = <T extends Obj>(field: keyof T) => (fn: (l: Label) => void, key?: str
 
 const KIND_NAME: Record<Obj['kind'], string> = {
   point: '점', segment: '선', circle: '원', polygon: '다각형', angle: '각 표시', graph: '그래프', region: '칠한 영역', text: '글자',
+  bag: '주머니', cards: '카드', dice: '주사위', roundtable: '원탁', roads: '도로망', datatable: '표',
 };
 
 const nameOf = (doc: Doc, id: Id | undefined): string => {
@@ -96,6 +99,18 @@ export function objTitle(o: Obj, doc: Doc): string {
       return o.mode === 'seed' ? `칠하기 (${fmt(o.seedX)}, ${fmt(o.seedY)})` : `영역 ${o.lower} ≤ y ≤ ${o.upper}`;
     case 'text':
       return '글자 ' + o.label.text;
+    case 'bag':
+      return (o.shape === 'box' ? '상자 ' : o.shape === 'none' ? '공 ' : '주머니 ') + (o.label.text || '') + ` (공 ${o.balls.length}개)`;
+    case 'cards':
+      return `카드 ${o.rows}×${o.cols}` + (o.texts.length ? ': ' + o.texts.filter(Boolean).join(' ') : '');
+    case 'dice':
+      return `주사위 ${o.value}`;
+    case 'roundtable':
+      return `원탁 (의자 ${o.n}개)`;
+    case 'roads':
+      return `도로망 ${o.cols}×${o.rows}`;
+    case 'datatable':
+      return '표 ' + o.text.split(/\n/)[0].slice(0, 24);
   }
 }
 
@@ -211,6 +226,10 @@ function MultiEdit({ objs }: { objs: Obj[] }) {
 }
 
 function ObjEditor({ obj }: { obj: Obj }) {
+  return isStatsKind(obj.kind) ? <StatsEdit obj={obj} /> : <GeomEditor obj={obj} />;
+}
+
+function GeomEditor({ obj }: { obj: Obj }) {
   const update = useStore((s) => s.update);
   const upd = <T extends Obj>(fn: (o: T) => void, key?: string) =>
     update(

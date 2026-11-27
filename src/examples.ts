@@ -1,6 +1,7 @@
 import type { Doc, PointObj } from './types';
 import {
-  defaultSettings, L, newAngle, newCircle, newGraph, newPoint, newPolygon, newSeedRegion, newSegment, newText,
+  defaultSettings, L, newAngle, newBag, newCards, newCircle, newDataTable, newGraph, newPoint, newPolygon, newRegion, newSeedRegion,
+  newSegment, newText,
 } from './defaults';
 
 const onCurve = (p: PointObj, id: string, t: number) => {
@@ -119,12 +120,61 @@ export function exampleConstruct(): Doc {
   return { version: 1, settings: s, objects: [circ, tri, bc, AH, right, A, B, C, O, H, info] };
 }
 
+/** 확통: 두 주머니와 카드 배열 */
+export function exampleBags(): Doc {
+  const s = defaultSettings();
+  Object.assign(s, { xmin: -4, xmax: 4, ymin: -3, ymax: 3 });
+  s.axes.show = false;
+  s.grid.show = false;
+  const a = newBag(-1.6, 1.3);
+  a.label = L('A');
+  const b = newBag(1.6, 1.3);
+  b.label = L('B');
+  b.balls = [
+    { text: '1', color: 'white' },
+    { text: '2', color: 'white' },
+    { text: '3', color: 'black' },
+    { text: '4', color: 'black' },
+    { text: '5', color: 'black' },
+  ];
+  const cards = newCards(0, -1.6);
+  cards.cols = 6;
+  cards.texts = [];
+  cards.colLabels = Array.from({ length: 6 }, (_, i) => `${i + 1}번째\\\\자리`);
+  return { version: 1, settings: s, objects: [a, b, cards] };
+}
+
+/** 확통: 정규분포 곡선의 꼬리 넓이와 표준정규분포표 */
+export function exampleNormal(): Doc {
+  const s = defaultSettings();
+  Object.assign(s, { xmin: -3.4, xmax: 3.6, ymin: -0.12, ymax: 1.2, sx: 26, sy: 90 });
+  s.axes.showO = false;
+  s.axes.yLabel = L('');
+  s.grid.show = false;
+  s.grid.step = 0.1;
+  const g = newGraph('exp(-x^2/2)', -3.2, 3.2);
+  g.label = L('');
+  const z = newPoint(1, 0, '', { type: 'on', id: g.id, t: 1 });
+  const foot = newPoint(1, 0, 'z', { type: 'foot', p: z.id, line: 'axis-x' });
+  foot.label = L('z', 0, 10);
+  const vline = newSegment(z.id, foot.id);
+  const mean = newText(0, 0, '0');
+  mean.label = L('0', 0, 10);
+  // 꼬리 넓이: 곡선과 x축 사이, x = 1 부터 오른쪽
+  const r = newRegion('exp(-x^2/2)', '0', 1, 3.2);
+  const t = newDataTable(0.1, -1.05);
+  t.text = 'z & P(0\\le Z\\le z)\n0.5 & 0.1915\n1.0 & 0.3413\n1.5 & 0.4332\n2.0 & 0.4772';
+  return { version: 1, settings: s, objects: [r, g, vline, z, foot, mean, t] };
+}
+
 export const EXAMPLES: { name: string; make: () => Doc }[] = [
   { name: '삼차함수와 극값', make: exampleCubic },
   { name: '원과 내접삼각형', make: exampleCircle },
   { name: '두 곡선 사이의 넓이', make: exampleRegion },
   { name: '로그함수와 점근선', make: exampleLog },
   { name: '외접원과 수선의 발 (작도)', make: exampleConstruct },
+  { name: '주머니와 카드 (확통)', make: exampleBags },
+  { name: '정규분포와 표 (확통)', make: exampleNormal },
 ];
 
 

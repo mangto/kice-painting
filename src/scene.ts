@@ -5,6 +5,7 @@ import { clipParam, norm, normDeg, type Vec } from './math/geom';
 import { layoutMath, type MBox } from './mathText';
 import { buildScope, expandLabel, hasDyn } from './dyn';
 import { detectAxisMode, floodFillPath, type Wall } from './fill';
+import { buildStats, type StatsCtx } from './stats';
 
 export interface LabelRef {
   /** 객체 id 또는 'axes' */
@@ -147,6 +148,8 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
     if (ax.showO && s.xmin <= 0 && s.xmax >= 0 && s.ymin <= 0 && s.ymax >= 0) label('axes', 'oLabel', 0, 0, ax.oLabel, 'lb');
   }
 
+  const sctx: StatsCtx = { out, st, P, label: (id, field, ax, ay, lb, align) => label(id, field, ax, ay, lb, align ?? '') };
+
   const seedRegions: Extract<Obj, { kind: 'region' }>[] = [];
   for (const o of doc.objects) {
     if (o.hidden) continue;
@@ -165,6 +168,7 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
   }
 
   function buildObj(o: Obj) {
+    if (buildStats(sctx, o)) return;
     switch (o.kind) {
       case 'region': {
         const up = compileFn(o.upper, 'x').fn;
@@ -377,6 +381,6 @@ function hasLabelDyn(o: Obj): boolean {
     case 'polygon':
       return false;
     default:
-      return hasDyn(o.label.text);
+      return 'label' in o && !!o.label && hasDyn((o.label as Label).text);
   }
 }

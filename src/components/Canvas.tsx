@@ -5,10 +5,12 @@ import { axisModeAt, buildScene, HATCH_ID, type LabelRef } from '../scene';
 import { buildCurves, findIntersections, nearestT, pickCurve, snapAt, type Snap, type SnapCtx } from '../snap';
 import { SceneView } from './SceneView';
 import { canvasRefs } from '../export';
-import { closure, deleteIds, duplicate, findObj, getLabel, moveObjects, pasteObjects, refsOf } from '../ops';
+import { closure, deleteIds, duplicate, findObj, getLabel, isPlaced, moveObjects, pasteObjects, refsOf } from '../ops';
 import {
-  helperPoint, newAngle, newCircle, newPoint, newPolygon, newSeedRegion, newSegment, newText, nextPointLabel,
+  helperPoint, newAngle, newBag, newCards, newCircle, newDataTable, newDice, newPoint, newPolygon, newRoads, newRoundTable,
+  newSeedRegion, newSegment, newText, nextPointLabel,
 } from '../defaults';
+import { BALL_GRAD } from '../stats';
 import type { Doc, Id, Obj, PointDef, PointObj } from '../types';
 import type { Vec } from '../math/geom';
 import type { Curve } from '../curves';
@@ -101,10 +103,22 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
     const s = useStore.getState().doc.settings;
     const W = el.clientWidth;
     const H = el.clientHeight;
-    const x0 = s.xmin * s.sx - 30;
-    const x1 = s.xmax * s.sx + 30;
-    const y0 = -s.ymax * s.sy - 30;
-    const y1 = -s.ymin * s.sy + 30;
+    let x0 = s.xmin * s.sx - 30;
+    let x1 = s.xmax * s.sx + 30;
+    let y0 = -s.ymax * s.sy - 30;
+    let y1 = -s.ymin * s.sy + 30;
+    // 표시 범위 밖에 놓인 그림(표, 카드 등)도 함께 보이도록
+    try {
+      const bb = contentRef.current?.getBBox();
+      if (bb && bb.width > 0 && bb.height > 0) {
+        x0 = Math.min(x0, bb.x - 20);
+        x1 = Math.max(x1, bb.x + bb.width + 20);
+        y0 = Math.min(y0, bb.y - 20);
+        y1 = Math.max(y1, bb.y + bb.height + 20);
+      }
+    } catch {
+      /* 아직 그려지지 않음 */
+    }
     const z = Math.max(0.3, Math.min(12, Math.min(W / (x1 - x0), H / (y1 - y0)) * 0.9));
     setView({ z, x: W / 2 - ((x0 + x1) / 2) * z, y: H / 2 - ((y0 + y1) / 2) * z });
   };
@@ -322,6 +336,23 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
       st.requestFocus();
       return;
     }
+    const place: Partial<Record<Tool, (x: number, y: number) => Obj>> = {
+      bag: (x, y) => newBag(x, y, 'bag'),
+      box: (x, y) => newBag(x, y, 'box'),
+      cards: newCards,
+      dice: newDice,
+      roundtable: newRoundTable,
+      roads: newRoads,
+      datatable: newDataTable,
+    };
+    if (place[t]) {
+      const w = toWorld(e);
+      const o = place[t]!(Math.round(w.x * 10) / 10, Math.round(w.y * 10) / 10);
+      add(o);
+      st.setSel([o.id]);
+      st.setTool('select');
+      return;
+    }
     if (t === 'fill') {
       const w = toWorld(e);
       const r = newSeedRegion(w.x, w.y);
@@ -428,11 +459,12 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
     if (!st.sel.includes(id)) st.setSel(id === 'axes' ? [] : [id]);
     if (id === 'axes') st.setTab('doc');
     if (id === 'axes' && !ref) return;
+    const l = ref && ref.field ? getLabel(st.doc, ref.id, ref.field) : null;
+    if (ref && !l) ref = undefined;
     const obj = findObj(st.doc, id);
     if (!ref && obj && !draggable(obj)) return;
     svgRef.current!.setPointerCapture(e.pointerId);
     st.begin();
-    const l = ref ? getLabel(st.doc, ref.id, ref.field) : null;
     drag.current = {
       kind: ref ? 'label' : 'obj',
       id,
@@ -558,7 +590,7 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
       if (o.hidden) continue;
       let ok = false;
       if (o.kind === 'point') ok = inside(r.pts.get(o.id));
-      else if (o.kind === 'text') ok = inside(o);
+      else if (o.kind === 'text' || isPlaced(o)) ok = inside(o);
       else if (o.kind === 'graph') ok = !!r.graphs.get(o.id)?.lines.some((l) => l.some(inside));
       else if (o.kind === 'region') ok = o.mode === 'seed' && inside({ x: o.seedX, y: o.seedY });
       else if (o.kind === 'circle') {
@@ -749,6 +781,16 @@ export function Canvas({ onCursor }: { onCursor: (w: Vec | null, snap: Snap['kin
         onContextMenu={(e) => e.preventDefault()}
       >
         <defs>
+          <radialGradient id={BALL_GRAD.gray} cx="0.38" cy="0.32" r="0.78">
+            <stop offset="0" stopColor="#fafafa" />
+            <stop offset="0.5" stopColor="#d4d4d4" />
+            <stop offset="1" stopColor="#a2a2a2" />
+          </radialGradient>
+          <radialGradient id={BALL_GRAD.black} cx="0.38" cy="0.32" r="0.78">
+            <stop offset="0" stopColor="#8c8c8c" />
+            <stop offset="0.45" stopColor="#3c3c3c" />
+            <stop offset="1" stopColor="#111111" />
+          </radialGradient>
           <pattern id={HATCH_ID} patternUnits="userSpaceOnUse" width="3.2" height="3.2" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="3.2" stroke={s.style.color} strokeWidth="0.6" />
           </pattern>
@@ -951,5 +993,13 @@ function hintFor(tool: Tool, n: number): string {
       return steps(['옮길 점 클릭', '대칭의 기준 (직선 또는 점) 클릭']);
     case 'regular':
       return steps(['한 변의 첫 점 클릭', '한 변의 끝점 클릭 (반시계 방향으로 생성)']);
+    case 'bag':
+    case 'box':
+    case 'cards':
+    case 'dice':
+    case 'roundtable':
+    case 'roads':
+    case 'datatable':
+      return '놓을 곳을 클릭 — 오른쪽 속성 패널에서 내용을 고치세요';
   }
 }

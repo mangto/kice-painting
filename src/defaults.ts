@@ -122,3 +122,42 @@ export function nextPointLabel(doc: Doc, prefer?: string): string {
   for (const c of LETTERS) if (!used.has(c)) return c;
   for (let i = 1; ; i++) if (!used.has('P_' + i)) return 'P_' + i;
 }
+
+// ---------------- 확률과 통계 그림 ----------------
+import type { BagObj, BallSpec, CardsObj, DataTableObj, DiceObj, RoadsObj, RoundTableObj } from './types';
+
+export const numberedBalls = (n: number, color: BallSpec['color'] = 'gray'): BallSpec[] =>
+  Array.from({ length: n }, (_, i) => ({ text: String(i + 1), color }));
+
+export function newBag(x: number, y: number, shape: BagObj['shape'] = 'bag'): BagObj {
+  return { id: uid('b'), kind: 'bag', x, y, shape, scale: 1, ballSize: 1, balls: numberedBalls(3), label: L(shape === 'none' ? '' : 'A') };
+}
+
+export function newCards(x: number, y: number): CardsObj {
+  return {
+    id: uid('k'), kind: 'cards', x, y, rows: 1, cols: 5, w: 24, h: 32, gap: 9, texts: ['1', '2', '3', '4', '5'],
+    frame: 'double', colLabels: [], rowLabels: [], arrows: true,
+  };
+}
+
+export function newDice(x: number, y: number): DiceObj {
+  return { id: uid('d'), kind: 'dice', x, y, value: 5, size: 28, view: 'face' };
+}
+
+export function newRoundTable(x: number, y: number): RoundTableObj {
+  return {
+    id: uid('t'), kind: 'roundtable', x, y, r: 34, n: 6, seat: 'circle', seatSize: 16, rotate: 90,
+    labels: [], center: '',
+  };
+}
+
+export function newRoads(x: number, y: number): RoadsObj {
+  return { id: uid('w'), kind: 'roads', x, y, cols: 4, rows: 3, cell: 20, points: 'A(0,0), B(4,3)', remove: '' };
+}
+
+export function newDataTable(x: number, y: number): DataTableObj {
+  return {
+    id: uid('m'), kind: 'datatable', x, y, headerCol: false,
+    text: 'X & 0 & 1 & 2 & \\text{합계}\nP(X=x) & \\frac{1}{4} & a & \\frac{1}{4} & 1',
+  };
+}

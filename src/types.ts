@@ -148,7 +148,101 @@ export interface TextObj extends Base {
   label: Label;
 }
 
+// ---------------- 확률과 통계 그림 ----------------
+export type BallColor = 'gray' | 'white' | 'black';
+export interface BallSpec {
+  text: string;
+  color: BallColor;
+}
+
+/** 주머니/상자에 든 공 (shape 'none' 이면 공만 나열) */
+export interface BagObj extends Base {
+  kind: 'bag';
+  x: number;
+  y: number;
+  shape: 'bag' | 'box' | 'none';
+  /** 주머니 크기 배율 */
+  scale: number;
+  /** 공 크기 배율 */
+  ballSize: number;
+  balls: BallSpec[];
+  label: Label;
+}
+
+/** 카드 배열 (행 × 열) + 자리 표시 */
+export interface CardsObj extends Base {
+  kind: 'cards';
+  x: number;
+  y: number;
+  rows: number;
+  cols: number;
+  /** 카드 크기·간격 (px) */
+  w: number;
+  h: number;
+  gap: number;
+  /** 행 우선 순서의 카드 글자 */
+  texts: string[];
+  frame: 'double' | 'single';
+  colLabels: string[];
+  rowLabels: string[];
+  arrows: boolean;
+}
+
+export interface DiceObj extends Base {
+  kind: 'dice';
+  x: number;
+  y: number;
+  value: number;
+  size: number;
+  view: 'face' | 'cube';
+}
+
+/** 원탁과 의자 */
+export interface RoundTableObj extends Base {
+  kind: 'roundtable';
+  x: number;
+  y: number;
+  r: number;
+  n: number;
+  seat: 'circle' | 'square';
+  seatSize: number;
+  /** 첫 자리의 각도 (도, 반시계, 0 = 오른쪽) */
+  rotate: number;
+  labels: string[];
+  center: string;
+}
+
+/** 바둑판 모양 도로망 (최단 경로) */
+export interface RoadsObj extends Base {
+  kind: 'roads';
+  x: number;
+  y: number;
+  cols: number;
+  rows: number;
+  cell: number;
+  /** 예: "A(0,0), B(4,3), P(2,1)" */
+  points: string;
+  /** 지울 도로, 예: "(1,0)-(2,0), (2,1)-(2,2)" */
+  remove: string;
+}
+
+/** 표 (확률분포표 등): 줄바꿈으로 행, & 로 칸 구분 */
+export interface DataTableObj extends Base {
+  kind: 'datatable';
+  x: number;
+  y: number;
+  text: string;
+  /** 첫 열을 굵은 세로줄로 구분 */
+  headerCol: boolean;
+}
+
 export type Obj =
+  | BagObj
+  | CardsObj
+  | DiceObj
+  | RoundTableObj
+  | RoadsObj
+  | DataTableObj
   | PointObj
   | SegmentObj
   | CircleObj

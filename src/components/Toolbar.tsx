@@ -56,6 +56,27 @@ const CONSTRUCT: T[] = [
   { id: 'regular', name: '정다각형 (한 변)', icon: <I><path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" /></I> },
 ];
 
+const STATS: T[] = [
+  {
+    id: 'bag',
+    name: '주머니와 공',
+    icon: (
+      <I>
+        <path d="M9.5 6.5C6 8 4 11 4 14.5 4 18.5 7.5 21 12 21s8-2.5 8-6.5C20 11 18 8 14.5 6.5" />
+        <path d="M9.5 6.5L8.5 3.5h7l-1 3" />
+        <circle cx="10" cy="14" r="2" />
+        <circle cx="14.5" cy="16" r="2" />
+      </I>
+    ),
+  },
+  { id: 'box', name: '상자와 공', icon: <I><path d="M3 9h14v11H3zM3 9l4-4h14l-4 4M17 20l4-4V5" /><circle cx="8" cy="15" r="2" /><circle cx="12.5" cy="15" r="2" /></I> },
+  { id: 'cards', name: '카드 배열', icon: <I><rect x="3" y="5" width="7" height="10" rx="1" /><rect x="13" y="5" width="7" height="10" rx="1" /><path d="M6.5 21v-4M16.5 21v-4" /></I> },
+  { id: 'dice', name: '주사위', icon: <I><rect x="4" y="4" width="16" height="16" rx="3" /><Dot x={8.5} y={8.5} r={1.4} /><Dot x={12} y={12} r={1.4} /><Dot x={15.5} y={15.5} r={1.4} /></I> },
+  { id: 'roundtable', name: '원탁과 의자', icon: <I><circle cx="12" cy="12" r="5" /><circle cx="12" cy="3.5" r="1.7" /><circle cx="12" cy="20.5" r="1.7" /><circle cx="4" cy="8" r="1.7" /><circle cx="20" cy="8" r="1.7" /><circle cx="4" cy="16" r="1.7" /><circle cx="20" cy="16" r="1.7" /></I> },
+  { id: 'roads', name: '도로망 (최단 경로)', icon: <I><path d="M3 4h18M3 10h18M3 16h18M3 4v12M9 4v12M15 4v12M21 4v12" strokeWidth="1.2" /><Dot x={3} y={16} /><Dot x={21} y={4} /></I> },
+  { id: 'datatable', name: '표 (확률분포표)', icon: <I><rect x="3" y="7" width="18" height="10" /><path d="M3 12h18M8 7v10M13 7v10M17 7v10" strokeWidth="1.2" /></I> },
+];
+
 function Group({ title, tools }: { title: string; tools: T[] }) {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
@@ -96,6 +117,7 @@ export function Toolbar() {
         </button>
       </div>
       <Group title="작도" tools={CONSTRUCT} />
+      <Group title="확률과 통계" tools={STATS} />
     </nav>
   );
 }
