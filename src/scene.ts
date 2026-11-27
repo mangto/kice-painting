@@ -5,7 +5,7 @@ import { compileFn } from './math/expr';
 import { clipParam, norm, normDeg, type Vec } from './math/geom';
 import { layoutMath, type MBox } from './mathText';
 import { buildScope, expandLabel, hasDyn } from './dyn';
-import { detectAxisMode, floodFillPath, type Wall } from './fill';
+import { detectAxisMode, floodFillPath, pathToPolylines, type Wall } from './fill';
 import { buildStats, type StatsCtx } from './stats';
 import { innerFrame } from './frame';
 
@@ -491,34 +491,20 @@ export function buildScene(doc: Doc, res: Resolved): Entry[] {
   return out.sort((a, b) => a.layer - b.layer);
 }
 
-let samplerSvg: SVGSVGElement | null = null;
-let samplerPath: SVGPathElement | null = null;
 const sampleCache = new Map<string, Vec[]>();
 
 /** SVG 경로를 일정 간격의 점들로 (라벨 겹침 판정용) */
 function samplePath(d: string, step: number): Vec[] {
   const hit = sampleCache.get(d);
   if (hit) return hit;
-  const NS = 'http://www.w3.org/2000/svg';
-  if (!samplerSvg) {
-    samplerSvg = document.createElementNS(NS, 'svg') as SVGSVGElement;
-    samplerSvg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden;left:-9999px');
-    samplerPath = document.createElementNS(NS, 'path') as SVGPathElement;
-    samplerSvg.appendChild(samplerPath);
-    document.body.appendChild(samplerSvg);
-  }
   const pts: Vec[] = [];
-  try {
-    samplerPath!.setAttribute('d', d);
-    const L = samplerPath!.getTotalLength();
-    const n = Math.min(4000, Math.max(1, Math.ceil(L / step)));
-    for (let i = 0; i <= n; i++) {
-      const q = samplerPath!.getPointAtLength((L * i) / n);
-      pts.push({ x: q.x, y: q.y });
+  for (const ln of pathToPolylines(d))
+    for (let i = 1; i < ln.length; i++) {
+      const a = ln[i - 1];
+      const b = ln[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+      for (let k = i === 1 ? 0 : 1; k <= n; k++) pts.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
     }
-  } catch {
-    /* 잘못된 경로 무시 */
-  }
   if (sampleCache.size > 3000) sampleCache.clear();
   sampleCache.set(d, pts);
   return pts;
