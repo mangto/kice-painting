@@ -92,6 +92,64 @@ async function withDpi(blob: Blob, dpi: number): Promise<Blob> {
   return new Blob([buf.subarray(0, ihdrEnd), chunk, buf.subarray(ihdrEnd)], { type: 'image/png' });
 }
 
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+/**
+ * RGBA 픽셀을 PNG 로 직접 인코딩.
+ * 완전히 투명한 픽셀은 '투명한 흰색'(255,255,255,0)으로 저장해서,
+ * 투명도를 무시하는 프로그램(일부 한글 붙여넣기·뷰어)에서도 배경이 검게 보이지 않게 한다.
+ */
+async function encodePng(img: ImageData, dpi: number): Promise<Blob> {
+  const { width: W, height: H, data } = img;
+  const stride = W * 4 + 1;
+  const raw = new Uint8Array(stride * H);
+  for (let y = 0; y < H; y++) {
+    const ro = y * stride;
+    raw[ro] = 0; // 필터 없음
+    for (let x = 0; x < W; x++) {
+      const si = (y * W + x) * 4;
+      const di = ro + 1 + x * 4;
+      const a = data[si + 3];
+      if (a === 0) {
+        raw[di] = 255;
+        raw[di + 1] = 255;
+        raw[di + 2] = 255;
+        raw[di + 3] = 0;
+      } else {
+        raw[di] = data[si];
+        raw[di + 1] = data[si + 1];
+        raw[di + 2] = data[si + 2];
+        raw[di + 3] = a;
+      }
+    }
+  }
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const ihdr = new Uint8Array(13);
+  const dv = new DataView(ihdr.buffer);
+  dv.setUint32(0, W);
+  dv.setUint32(4, H);
+  ihdr[8] = 8; // 비트 깊이
+  ihdr[9] = 6; // RGBA
+  const phys = new Uint8Array(9);
+  const pv = new DataView(phys.buffer);
+  const ppm = Math.round(dpi / 0.0254);
+  pv.setUint32(0, ppm);
+  pv.setUint32(4, ppm);
+  phys[8] = 1;
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  return new Blob([sig, pngChunk('IHDR', ihdr), pngChunk('pHYs', phys), pngChunk('IDAT', z), pngChunk('IEND', new Uint8Array(0))], {
+    type: 'image/png',
+  });
+}
+
 export async function renderPng(dpi: number, background: string | null): Promise<Blob | null> {
   const ex = buildExportSvg();
   if (!ex) return null;
@@ -111,12 +169,14 @@ export async function renderPng(dpi: number, background: string | null): Promise
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d', { willReadFrequently: !background })!;
     if (background) {
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, W, H);
     }
     ctx.drawImage(img, 0, 0, W, H);
+    // 투명 배경: 직접 인코딩 (CompressionStream 이 없는 브라우저는 기본 방식)
+    if (!background && typeof CompressionStream !== 'undefined') return encodePng(ctx.getImageData(0, 0, W, H), dpi);
     const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
     return blob ? withDpi(blob, dpi) : null;
   } finally {
@@ -124,8 +184,12 @@ export async function renderPng(dpi: number, background: string | null): Promise
   }
 }
 
-export async function copyPng(dpi: number, background: string | null): Promise<boolean> {
-  const blob = await renderPng(dpi, background);
+/**
+ * 클립보드 복사. 브라우저가 클립보드에 넣을 때 이미지를 다시 인코딩하고,
+ * 한글 등은 투명도 없이 받아 배경이 검게 되므로 복사는 항상 흰 배경으로 한다.
+ */
+export async function copyPng(dpi: number): Promise<boolean> {
+  const blob = await renderPng(dpi, '#ffffff');
   if (!blob || !navigator.clipboard || typeof ClipboardItem === 'undefined') return false;
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
   return true;

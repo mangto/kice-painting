@@ -35,8 +35,8 @@ export function TopBar() {
   };
   const copy = async () => {
     try {
-      const ok = await copyPng(dpi, background);
-      toast(ok ? `PNG를 클립보드에 복사했습니다 (${dpi}dpi) — 한글에서 Ctrl+V` : '이 브라우저는 이미지 복사를 지원하지 않습니다');
+      const ok = await copyPng(dpi);
+      toast(ok ? `PNG를 클립보드에 복사했습니다 (${dpi}dpi, 흰 배경) — 한글에서 Ctrl+V` : '이 브라우저는 이미지 복사를 지원하지 않습니다');
     } catch (e) {
       toast('복사 실패: ' + (e as Error).message);
     }
@@ -110,11 +110,11 @@ export function TopBar() {
           <option value={600}>600 dpi</option>
           <option value={1200}>1200 dpi</option>
         </select>
-        <select value={bg} onChange={(e) => setBg(e.target.value as 'transparent' | 'white')} title="PNG 배경">
+        <select value={bg} onChange={(e) => setBg(e.target.value as 'transparent' | 'white')} title="PNG 저장의 배경 (PNG 복사는 항상 흰 배경)">
           <option value="transparent">투명 배경</option>
           <option value="white">흰 배경</option>
         </select>
-        <button className="primary" onClick={copy} title="한글(HWP)에 바로 붙여넣기">
+        <button className="primary" onClick={copy} title="한글(HWP)에 바로 붙여넣기 — 붙여넣기에서 투명 배경이 검게 바뀌는 것을 막기 위해 항상 흰 배경으로 복사">
           PNG 복사
         </button>
         <button onClick={png}>PNG 저장</button>
